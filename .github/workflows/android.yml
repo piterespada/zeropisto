@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,13 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          SDK_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_HOME" >> "$GITHUB_ENV"
+          if [ ! -f "$SDK_HOME/platforms/android-35/android.jar" ] || [ ! -d "$SDK_HOME/build-tools/35.0.0" ]; then
+            SDKMANAGER="$(find "$SDK_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+            "$SDKMANAGER" --sdk_root="$SDK_HOME" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
       - name: Unit tests, lint, APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
