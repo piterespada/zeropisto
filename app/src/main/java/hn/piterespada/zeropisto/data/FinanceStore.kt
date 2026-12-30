@@ -24,7 +24,7 @@ class FinanceStore(private val db:FinanceDatabase){
         LedgerSnapshot(dao.allAccounts(),dao.allMovements(),dao.categories(),dao.allocations(),dao.rules(),dao.receipts())
     }
     suspend fun account(existing:Account?,name:String,currency:String,opening:Long,openingEpoch:Long,color:Int,icon:String,excluded:Boolean,archived:Boolean)=db.withTransaction{
-        require(name.isNotBlank() && currency in listOf("HNL","USD")){"Nombre y moneda requeridos."}
+        require(name.isNotBlank() && currency in listOf("HNL","USD") && openingEpoch<=System.currentTimeMillis()){"Nombre y moneda requeridos."}
         val old=existing?.let{e->dao.allAccounts().firstOrNull{it.id==e.id}?:error("Cuenta no encontrada")}
         val hasHistory=old!=null&&dao.allMovements().any{it.accountId==old.id}
         require(!hasHistory||old!!.currency==currency&&old.openingMinor==opening&&old.openingEpoch==openingEpoch){"Usa conciliación para cambiar el saldo de una cuenta con historial."}
@@ -56,6 +56,7 @@ class FinanceStore(private val db:FinanceDatabase){
         dao.clearAllocations(m.id)
         if(parts.isNotEmpty())dao.insertAllocations(parts.map{Allocation(m.id,it.key,it.value)})
         if(rememberRule&&parts.size==1)dao.upsertRule(CategoryRule(Ledger.normalized(description),parts.keys.first()))
+        Unit
     }
     suspend fun transfer(existing:Movement?,from:String,to:String,amount:Long,received:Long,description:String,epoch:Long)=db.withTransaction{
         require(from!=to&&amount>0&&received>0&&amount<=Ledger.MAX_MINOR&&received<=Ledger.MAX_MINOR&&epoch<=System.currentTimeMillis()){"Revisa el importe o las cuentas."}
@@ -77,6 +78,7 @@ class FinanceStore(private val db:FinanceDatabase){
         val current=Ledger.balance(a,dao.allMovements())
         val diff=Math.subtractExact(actual,current)
         if(diff!=0L)dao.insertMovement(Movement(id(),a.id,description.ifBlank{"Conciliación de saldo"},diff,a.currency,now,null,state="posted",kind="adjustment"))
+        Unit
     }
     suspend fun trash(m:Movement,restore:Boolean)=db.withTransaction{
         val all=dao.allMovements()

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import hn.piterespada.zeropisto.data.*
+import hn.piterespada.zeropisto.MainActivity
 import hn.piterespada.zeropisto.model.Ledger
 import kotlinx.coroutines.*
 import java.time.LocalDate
@@ -296,8 +297,10 @@ private data class EditRequest(val movement:Movement?=null,val transfer:Boolean=
 }
 @Composable private fun MovementDetails(s:FinanceSession,m:Movement,close:()->Unit,edit:()->Unit,trash:()->Unit){
     val d=s.data;val ctx=LocalContext.current
+    val activity=generateSequence(ctx){(it as? android.content.ContextWrapper)?.baseContext?.takeIf{base->base!==it}}.filterIsInstance<MainActivity>().firstOrNull()
     var exportId by remember{mutableStateOf("")}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        activity?.endDocumentPicker()
         if(uri!=null)s.run({
             val r=withContext(Dispatchers.IO){
                 val resolver=ctx.contentResolver
@@ -310,6 +313,7 @@ private data class EditRequest(val movement:Movement?=null,val transfer:Boolean=
         })
     }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+        activity?.endDocumentPicker()
         if(uri!=null&&exportId.isNotEmpty())s.run({val bytes=receiptBytes(exportId);withContext(Dispatchers.IO){ctx.contentResolver.openOutputStream(uri)?.use{it.write(bytes)}?:error("No se pudo guardar.")}})
     }
     var remove by remember{mutableStateOf<String?>(null)}
@@ -321,9 +325,9 @@ private data class EditRequest(val movement:Movement?=null,val transfer:Boolean=
         d.parts(m).forEach{(id,n)->Text((d.categories.find{it.id==id}?.name?:"Otros")+" · "+Ledger.format(n,m.currency))}
         if(m.kind=="adjustment")Text("Ajuste de conciliación")
         Text("Comprobantes",style=MaterialTheme.typography.titleMedium)
-        d.receipts.filter{it.movementId==m.id}.forEach{r->Row(verticalAlignment=Alignment.CenterVertically){Text(r.name,modifier=Modifier.weight(1f));IconButton(onClick={exportId=r.id;export.launch(r.name)}){Icon(Icons.Outlined.Download,"Guardar copia")};IconButton(onClick={remove=r.id}){Icon(Icons.Outlined.DeleteOutline,"Eliminar comprobante")}}}
+        d.receipts.filter{it.movementId==m.id}.forEach{r->Row(verticalAlignment=Alignment.CenterVertically){Text(r.name,modifier=Modifier.weight(1f));IconButton(onClick={exportId=r.id;activity?.beginDocumentPicker();export.launch(r.name)}){Icon(Icons.Outlined.Download,"Guardar copia")};IconButton(onClick={remove=r.id}){Icon(Icons.Outlined.DeleteOutline,"Eliminar comprobante")}}}
         if(m.deletedAt==null){
-            OutlinedButton(onClick={picker.launch(arrayOf("image/*","application/pdf"))},enabled=!s.busy){Text("Adjuntar imagen o PDF")}
+            OutlinedButton(onClick={activity?.beginDocumentPicker();picker.launch(arrayOf("image/*","application/pdf"))},enabled=!s.busy){Text("Adjuntar imagen o PDF")}
             if(m.kind!="adjustment"&&m.sourceKey==null)Button(onClick=edit,enabled=!s.busy){Text("Editar")}
         }
         TextButton(onClick=trash,enabled=!s.busy){Text(if(m.deletedAt==null)"Mover a papelera" else "Restaurar")}

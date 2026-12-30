@@ -116,7 +116,7 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
         Icon(icon,null,Modifier.size(54.dp),tint=MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
         Text(name,style=MaterialTheme.typography.headlineSmall)
-        Text("Disponible en próximas etapas. No se guardan movimientos todavía.",style=MaterialTheme.typography.bodyMedium)
+        Text("Disponible en próximas etapas.",style=MaterialTheme.typography.bodyMedium)
     }
 }
 
