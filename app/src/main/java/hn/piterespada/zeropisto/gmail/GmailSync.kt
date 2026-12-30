@@ -54,7 +54,7 @@ class GmailApi(private val token:String){
         val data=payload.optJSONObject("body")?.optString("data").orEmpty()
         if(data.isNotEmpty()&&(mime=="text/plain"||mime=="text/html")){
             val decoded=String(Base64.decode(data,Base64.URL_SAFE or Base64.NO_WRAP),Charsets.UTF_8)
-            return if(mime=="text/html")Html.fromHtml(decoded,Html.FROM_HTML_MODE_LEGACY).toString() else decoded
+            return if(mime=="text/html")Html.fromHtml(decoded.replace(Regex("(?i)</(?:td|th|tr)>"),"<br>"),Html.FROM_HTML_MODE_LEGACY).toString() else decoded
         }
         val parts=payload.optJSONArray("parts")?:return ""
         val children=(0 until parts.length()).map{parts.getJSONObject(it)}
@@ -96,7 +96,7 @@ object ImportCoordinator {
         }
         db.withTransaction{
             val current=dao.mailboxes().firstOrNull{it.email==mailbox}
-            if(current!=null)dao.upsertMailbox(current.copy(cursor=next,historyComplete=old.historyComplete||next==null,lastSync=if(next==null)started else old.lastSync,status=if(next!=null)"Hay más páginas pendientes." else "Sincronización completa."))
+            if(current!=null)dao.upsertMailbox(current.copy(cursor=next,historyComplete=old.historyComplete||next==null,lastSync=if(next==null){if(!old.historyComplete&&old.lastSync>0)old.lastSync else started} else if(!old.historyComplete&&old.lastSync==0L)started else old.lastSync,status=if(next!=null)"Hay más páginas pendientes." else "Sincronización completa."))
         }
         count
     }
