@@ -78,6 +78,7 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
     Scaffold(topBar={
         TopAppBar(title={Text(if(route=="settings") "Configuración" else tabs.find{it.route==route}?.name ?: "ZeroPisto")},
             actions={
+                if(route!="settings" && hn.piterespada.zeropisto.updates.Updates.available!=null) TextButton(onClick={nav.navigate("settings"){launchSingleTop=true}}){Text("Actualizar")}
                 if(route!="settings") IconButton(onClick={nav.navigate("settings"){launchSingleTop=true}}) {Icon(Icons.Outlined.Settings,"Configuración")}
                 IconButton(onClick=onLock){Icon(Icons.Outlined.Lock,"Bloquear")}
             })
@@ -104,7 +105,9 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
                             Text(when(m){ThemeMode.SYSTEM->"Sistema";ThemeMode.DARK->"Oscuro";ThemeMode.LIGHT->"Claro"})
                         }
                     }
-                    Text("Versión 0.2.0 · Gmail y respaldos pendientes")
+                    Text("Versión 0.3.0")
+                    UpdatePanel()
+                    if(session?.ready==true && db!=null)GmailPanel(db,session)
                     if(session?.ready==true)CategorySettings(session)
                 }
             }

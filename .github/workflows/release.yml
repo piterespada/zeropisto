@@ -1,0 +1,51 @@
+name: Publish stable signed APK
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify main ancestry and version
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"
+          test "v$version" = "$GITHUB_REF_NAME"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test and sign
+        env:
+          KEY_B64: ${{ secrets.ZP_KEYSTORE_B64 }}
+          ZP_STORE_PASSWORD: ${{ secrets.ZP_STORE_PASSWORD }}
+          ZP_KEY_ALIAS: ${{ secrets.ZP_KEY_ALIAS }}
+          ZP_KEY_PASSWORD: ${{ secrets.ZP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY_B64" && test -n "$ZP_STORE_PASSWORD" && test -n "$ZP_KEY_ALIAS" && test -n "$ZP_KEY_PASSWORD"
+          export ZP_KEYSTORE="$RUNNER_TEMP/zeropisto-signing.p12"
+          trap 'rm -f "$ZP_KEYSTORE"' EXIT
+          printf '%s' "$KEY_B64" | base64 -d > "$ZP_KEYSTORE"
+          chmod 600 "$ZP_KEYSTORE"
+          gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ZeroPisto.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ZeroPisto.apk
+          sha256sum ZeroPisto.apk > ZeroPisto.apk.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ZeroPisto.apk ZeroPisto.apk.sha256 --verify-tag --generate-notes --title "ZeroPisto $GITHUB_REF_NAME"

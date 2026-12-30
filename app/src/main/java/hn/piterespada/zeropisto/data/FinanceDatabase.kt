@@ -52,7 +52,24 @@ data class CategoryRule(@PrimaryKey val key:String,val categoryId:String)
 data class Receipt(@PrimaryKey val id:String,val movementId:String,val name:String,val mime:String,val bytes:ByteArray)
 data class ReceiptInfo(val id:String,val movementId:String,val name:String,val mime:String)
 
+@Entity(tableName="mailboxes")
+data class Mailbox(@PrimaryKey val email:String,val automatic:Boolean=false,val cursor:String?=null,val historyComplete:Boolean=false,val lastSync:Long=0,val status:String="")
+@Entity(tableName="bank_notices",indices=[Index("mailbox"),Index("state")])
+data class BankNotice(@PrimaryKey val id:String,val mailbox:String,val gmailId:String,val bank:String,val merchant:String,val currency:String?,val amountMinor:Long?,val epochMillis:Long,val suffix:String?,val reason:String,val state:String="review")
+@Entity(tableName="bank_links")
+data class BankLink(@PrimaryKey val key:String,val accountId:String)
+
 @Dao interface FinanceDao {
+    @Query("SELECT * FROM mailboxes ORDER BY email") suspend fun mailboxes():List<Mailbox>
+    @Upsert suspend fun upsertMailbox(mailbox:Mailbox)
+    @Query("DELETE FROM mailboxes WHERE email=:email") suspend fun disconnect(email:String)
+    @Query("SELECT * FROM bank_notices ORDER BY epochMillis DESC") suspend fun notices():List<BankNotice>
+    @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun insertNotice(notice:BankNotice):Long
+    @Update suspend fun updateNotice(notice:BankNotice)
+    @Query("SELECT * FROM bank_links") suspend fun links():List<BankLink>
+    @Upsert suspend fun upsertLink(link:BankLink)
+    @Query("SELECT * FROM movements WHERE sourceKey=:key LIMIT 1") suspend fun movementBySource(key:String):Movement?
+
     @Query("SELECT * FROM accounts ORDER BY name") fun accounts(): Flow<List<Account>>
     @Query("SELECT * FROM movements ORDER BY epochMillis DESC") fun movements(): Flow<List<Movement>>
     @Query("SELECT * FROM accounts ORDER BY name") suspend fun allAccounts(): List<Account>
@@ -76,7 +93,7 @@ data class ReceiptInfo(val id:String,val movementId:String,val name:String,val m
     @Query("DELETE FROM attachments WHERE id=:id") suspend fun deleteReceipt(id:String)
 }
 
-@Database(entities=[Account::class,Movement::class,LedgerCategory::class,Allocation::class,CategoryRule::class,Receipt::class],version=2,exportSchema=true)
+@Database(entities=[Account::class,Movement::class,LedgerCategory::class,Allocation::class,CategoryRule::class,Receipt::class,Mailbox::class,BankNotice::class,BankLink::class],version=3,exportSchema=true)
 abstract class FinanceDatabase:RoomDatabase(){
     abstract fun finance():FinanceDao
     companion object{
@@ -100,12 +117,21 @@ abstract class FinanceDatabase:RoomDatabase(){
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_attachments_movementId ON attachments(movementId)")
             }
         }
+        val MIGRATION_2_3=object:Migration(2,3){
+            override fun migrate(db:SupportSQLiteDatabase){
+                db.execSQL("CREATE TABLE IF NOT EXISTS mailboxes (email TEXT NOT NULL PRIMARY KEY, automatic INTEGER NOT NULL, cursor TEXT, historyComplete INTEGER NOT NULL, lastSync INTEGER NOT NULL, status TEXT NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS bank_notices (id TEXT NOT NULL PRIMARY KEY, mailbox TEXT NOT NULL,gmailId TEXT NOT NULL,bank TEXT NOT NULL,merchant TEXT NOT NULL,currency TEXT,amountMinor INTEGER,epochMillis INTEGER NOT NULL,suffix TEXT,reason TEXT NOT NULL,state TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bank_notices_mailbox ON bank_notices(mailbox)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bank_notices_state ON bank_notices(state)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS bank_links (`key` TEXT NOT NULL PRIMARY KEY, accountId TEXT NOT NULL)")
+            }
+        }
         fun open(context:Context,secret:ByteArray):FinanceDatabase{
             require(secret.size==32)
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context.applicationContext,FinanceDatabase::class.java,NAME)
                 .openHelperFactory(SupportOpenHelperFactory(secret.copyOf()))
-                .addMigrations(MIGRATION_1_2).build()
+                .addMigrations(MIGRATION_1_2,MIGRATION_2_3).build()
         }
     }
 }

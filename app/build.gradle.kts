@@ -11,10 +11,20 @@ android {
         applicationId = "hn.piterespada.zeropisto"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        val storePath = System.getenv("ZP_KEYSTORE")
+        if (!storePath.isNullOrBlank()) create("permanent") {
+            storeFile = file(storePath)
+            storePassword = System.getenv("ZP_STORE_PASSWORD")
+            keyAlias = System.getenv("ZP_KEY_ALIAS")
+            keyPassword = System.getenv("ZP_KEY_PASSWORD")
+        }
+    }
+    buildTypes { getByName("release") { signingConfigs.findByName("permanent")?.let { signingConfig = it } } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -26,6 +36,9 @@ ksp { arg("room.schemaLocation", project.projectDir.resolve("schemas").absoluteP
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.compose.ui:ui")

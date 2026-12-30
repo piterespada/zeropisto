@@ -27,9 +27,33 @@ jobs:
           fi
       - name: Unit tests, lint, APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Produce permanently signed APK (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KEY_B64: ${{ secrets.ZP_KEYSTORE_B64 }}
+          ZP_STORE_PASSWORD: ${{ secrets.ZP_STORE_PASSWORD }}
+          ZP_KEY_ALIAS: ${{ secrets.ZP_KEY_ALIAS }}
+          ZP_KEY_PASSWORD: ${{ secrets.ZP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY_B64" && test -n "$ZP_STORE_PASSWORD" && test -n "$ZP_KEY_ALIAS" && test -n "$ZP_KEY_PASSWORD" || { echo "Permanent signing not configured"; exit 1; }
+          export ZP_KEYSTORE="$RUNNER_TEMP/zeropisto-signing.p12"
+          trap 'rm -f "$ZP_KEYSTORE"' EXIT
+          printf '%s' "$KEY_B64" | base64 -d > "$ZP_KEYSTORE"
+          chmod 600 "$ZP_KEYSTORE"
+          gradle --no-daemon :app:assembleRelease
+          mkdir -p signed
+          cp app/build/outputs/apk/release/app-release.apk signed/ZeroPisto.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs signed/ZeroPisto.apk
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: ZeroPisto-v0.3-signed
+          path: signed/ZeroPisto.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: ZeroPisto-v0.2-debug
+          name: ZeroPisto-v0.3-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
