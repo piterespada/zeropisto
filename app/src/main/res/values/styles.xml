@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.ZeroPisto" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#191B1F</item>
+        <item name="android:colorAccent">#9561E2</item>
+    </style>
+</resources>
