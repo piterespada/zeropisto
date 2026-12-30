@@ -23,6 +23,11 @@ class MainActivity : FragmentActivity() {
     private var message by mutableStateOf("")
     private var db: FinanceDatabase? = null
     private var generation = 0
+    private var pickingDocument = false
+    private val documentTimeout = android.os.Handler(android.os.Looper.getMainLooper())
+    private val expireDocument = Runnable { lock() }
+    fun beginDocumentPicker() { pickingDocument = true; documentTimeout.removeCallbacks(expireDocument); documentTimeout.postDelayed(expireDocument, 60_000) }
+    fun endDocumentPicker() { pickingDocument = false; documentTimeout.removeCallbacks(expireDocument) }
     private val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,7 +37,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             var mode by remember { mutableStateOf(runCatching { ThemeMode.valueOf(prefs.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)) }
             ZeroTheme(mode) {
-                if (unlocked || demo) ZeroApp(demo, mode, { mode = it; prefs.edit().putString("theme", it.name).apply() }, { lock() })
+                if (unlocked || demo) ZeroApp(demo, db, mode, { mode = it; prefs.edit().putString("theme", it.name).apply() }, { lock() })
                 else LockScreen(busy, message, ::authenticate, { demo = true; message = "" })
             }
         }
@@ -80,6 +85,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun lock() {
+        endDocumentPicker()
         generation++
         unlocked = false
         demo = false
@@ -90,7 +96,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // A system credential prompt may temporarily stop this Activity; it never exposes private UI.
-        if (unlocked || demo) lock()
+        if ((unlocked || demo) && !pickingDocument) lock()
     }
     override fun onDestroy() { lock(); super.onDestroy() }
 }
