@@ -328,7 +328,7 @@ private data class EditRequest(val movement:Movement?=null,val transfer:Boolean=
         d.receipts.filter{it.movementId==m.id}.forEach{r->Row(verticalAlignment=Alignment.CenterVertically){Text(r.name,modifier=Modifier.weight(1f));IconButton(onClick={exportId=r.id;activity?.beginDocumentPicker();export.launch(r.name)}){Icon(Icons.Outlined.Download,"Guardar copia")};IconButton(onClick={remove=r.id}){Icon(Icons.Outlined.DeleteOutline,"Eliminar comprobante")}}}
         if(m.deletedAt==null){
             OutlinedButton(onClick={activity?.beginDocumentPicker();picker.launch(arrayOf("image/*","application/pdf"))},enabled=!s.busy){Text("Adjuntar imagen o PDF")}
-            if(m.kind!="adjustment"&&m.sourceKey==null)Button(onClick=edit,enabled=!s.busy){Text("Editar")}
+            if(m.kind!="adjustment")Button(onClick=edit,enabled=!s.busy){Text("Editar")}
         }
         TextButton(onClick=trash,enabled=!s.busy){Text(if(m.deletedAt==null)"Mover a papelera" else "Restaurar")}
         TextButton(onClick=close){Text("Cerrar")};Failure(s)

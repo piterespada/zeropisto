@@ -34,6 +34,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val prefs = getSharedPreferences("appearance", MODE_PRIVATE)
+        if(hn.piterespada.zeropisto.updates.Updates.auto(this))lifecycleScope.launch{hn.piterespada.zeropisto.updates.Updates.check(this@MainActivity)}
         setContent {
             var mode by remember { mutableStateOf(runCatching { ThemeMode.valueOf(prefs.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)) }
             ZeroTheme(mode) {

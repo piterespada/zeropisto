@@ -47,11 +47,11 @@ class FinanceStore(private val db:FinanceDatabase){
         require(!account.archived||existing?.accountId==accountId){"Cuenta archivada."}
         require(description.isNotBlank()&&amount!=0L&&amount in -Ledger.MAX_MINOR..Ledger.MAX_MINOR&&epoch<=System.currentTimeMillis()){"Revisa los datos del movimiento."}
         val old=existing?.let{e->dao.allMovements().firstOrNull{it.id==e.id}?:error("Movimiento no encontrado")}
-        require(old==null||old.kind=="normal"&&old.deletedAt==null&&old.sourceKey==null){"Este movimiento no se puede editar aquí."}
+        require(old==null||old.kind=="normal"&&old.deletedAt==null){"Este movimiento no se puede editar aquí."}
         require(amount>0&&parts.isEmpty()||amount<0&&Ledger.validAllocations(-amount,parts)){"El desglose debe sumar exactamente el gasto."}
         require(parts.keys.all{k->dao.categories().any{it.id==k}}){"Categoría desconocida."}
         require((originalCurrency==null&&originalMinor==null)||(originalCurrency in listOf("HNL","USD")&&originalCurrency!=account.currency&&originalMinor!=null&&originalMinor>0)){"Moneda original inválida."}
-        val m=Movement(old?.id?:id(),accountId,description.trim(),amount,account.currency,epoch,parts.keys.singleOrNull(),state="posted",originalCurrency=originalCurrency,originalMinor=originalMinor)
+        val m=Movement(old?.id?:id(),accountId,description.trim(),amount,account.currency,epoch,parts.keys.singleOrNull(),sourceKey=old?.sourceKey,state="posted",originalCurrency=originalCurrency,originalMinor=originalMinor)
         if(old==null)dao.insertMovement(m) else dao.updateMovement(m)
         dao.clearAllocations(m.id)
         if(parts.isNotEmpty())dao.insertAllocations(parts.map{Allocation(m.id,it.key,it.value)})

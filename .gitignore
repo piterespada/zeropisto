@@ -9,3 +9,9 @@ local.properties
 credentials.json
 google-services.json
 .env
+
+*.jks
+*.keystore
+*.p12
+*.b64
+keystore.properties
