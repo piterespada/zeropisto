@@ -32,7 +32,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             var mode by remember { mutableStateOf(runCatching { ThemeMode.valueOf(prefs.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM)) }
             ZeroTheme(mode) {
-                if (unlocked || demo) ZeroApp(demo, mode, { mode = it; prefs.edit().putString("theme", it.name).apply() }, { lock() })
+                if (unlocked || demo) ZeroApp(demo, db, mode, { mode = it; prefs.edit().putString("theme", it.name).apply() }, { lock() })
                 else LockScreen(busy, message, ::authenticate, { demo = true; message = "" })
             }
         }

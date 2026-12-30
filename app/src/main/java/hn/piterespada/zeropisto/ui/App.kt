@@ -2,6 +2,7 @@ package hn.piterespada.zeropisto.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,6 +32,9 @@ import androidx.navigation.compose.*
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import hn.piterespada.zeropisto.R
 import hn.piterespada.zeropisto.model.ChartMath
+import hn.piterespada.zeropisto.model.Ledger
+import hn.piterespada.zeropisto.data.*
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.*
 
@@ -64,7 +68,10 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun ZeroApp(demo:Boolean, mode:ThemeMode, onMode:(ThemeMode)->Unit, onLock:()->Unit) {
+@Composable fun ZeroApp(demo:Boolean, db:FinanceDatabase?, mode:ThemeMode, onMode:(ThemeMode)->Unit, onLock:()->Unit) {
+    val scope=rememberCoroutineScope()
+    val session=remember(db){db?.let{FinanceSession(FinanceStore(it),scope)}}
+    LaunchedEffect(session){session?.load()}
     val nav = rememberNavController()
     val current by nav.currentBackStackEntryAsState()
     val route = current?.destination?.route
@@ -84,10 +91,12 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
         }
     }){padding ->
         NavHost(nav,startDestination="stats",modifier=Modifier.padding(padding).fillMaxSize()) {
-            composable("stats"){Stats(demo)}
-            tabs.drop(1).forEach { t -> composable(t.route){Pending(t.name,t.icon)} }
+            composable("stats"){if(demo) Stats(true) else if(session?.ready==true) RealStats(session.data) else Loading(session)}
+            composable("movements"){if(session?.ready==true)MovementsScreen(session) else if(demo)Pending("Movimientos",Icons.Outlined.SwapHoriz) else Loading(session)}
+            composable("accounts"){if(session?.ready==true)AccountsScreen(session) else if(demo)Pending("Cuentas",Icons.Outlined.AccountBalanceWallet) else Loading(session)}
+            tabs.drop(3).forEach { t -> composable(t.route){Pending(t.name,t.icon)} }
             composable("settings"){
-                Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.padding(20.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Text("Apariencia",style=MaterialTheme.typography.titleLarge)
                     ThemeMode.entries.forEach{m ->
                         Row(Modifier.fillMaxWidth().clickable{onMode(m)},verticalAlignment=Alignment.CenterVertically){
@@ -95,7 +104,8 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
                             Text(when(m){ThemeMode.SYSTEM->"Sistema";ThemeMode.DARK->"Oscuro";ThemeMode.LIGHT->"Claro"})
                         }
                     }
-                    Text("Versión 0.1.0 · Gmail y respaldos pendientes")
+                    Text("Versión 0.2.0 · Gmail y respaldos pendientes")
+                    if(session?.ready==true)CategorySettings(session)
                 }
             }
         }
@@ -182,6 +192,107 @@ private fun money(minor: Long) = "L " + String.format(Locale.US,"%,.2f", minor /
                     Text("−"+money(amounts[i]))
                 }
             }
+        }
+    }
+}
+
+@Composable private fun Loading(s:FinanceSession?){
+    Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+        if(s?.busy==true)CircularProgressIndicator() else {Text(s?.error?.ifBlank{"No se pudo cargar la bóveda."}?:"No se pudo cargar la bóveda.");Button(onClick={s?.load()}){Text("Reintentar")}}
+    }
+}
+private data class Slice(val id:String,val name:String,val color:Color,val icon:ImageVector,val amount:Long)
+@Composable private fun RealStats(d:LedgerSnapshot){
+    var selected by rememberSaveable{mutableStateOf<String?>(null)}
+    var period by rememberSaveable{mutableStateOf("Mes")}
+    var currency by rememberSaveable{mutableStateOf("HNL")}
+    var account by rememberSaveable{mutableStateOf("all")}
+    var customFrom by rememberSaveable{mutableStateOf(Ledger.today().withDayOfMonth(1).toString())}
+    var customTo by rememberSaveable{mutableStateOf(Ledger.today().toString())}
+    val accountOptions=listOf("all" to "Todas")+d.accounts.map{it.id to it.name}
+    val range=if(period=="Personalizado")runCatching{LocalDate.parse(customFrom) to LocalDate.parse(customTo)}.getOrNull()?.takeIf{it.first<=it.second} else Ledger.range(period)
+    val filterCurrency=d.accounts.find{it.id==account}?.currency?:currency
+    val filtered=d.movements.filter{m->range!=null&&Ledger.posted(m)&&m.currency==filterCurrency&&(account=="all"||account==m.accountId)&&Ledger.date(m.epochMillis) in range.first..range.second}
+    val expenses=filtered.filter(Ledger::spending)
+    val sums=mutableMapOf<String,Long>()
+    expenses.forEach{m->
+        val parts=d.parts(m).ifEmpty{mapOf("uncategorized" to -m.amountMinor)}
+        parts.forEach{(id,n)->sums[id]=(sums[id]?:0)+n}
+    }
+    val slices=sums.map{(id,n)->val c=d.categories.find{it.id==id};Slice(id,c?.name?:"Sin categoría",Color(c?.color?:0xFFA3A9B9.toInt()),iconFor(c?.icon?:"other"),n)}.filter{it.amount>0}.sortedByDescending{it.amount}
+    val total=slices.sumOf{it.amount}
+    val sel=slices.indexOfFirst{it.id==selected}
+    val income=filtered.filter(Ledger::income).sumOf{it.amountMinor}
+    Column(Modifier.fillMaxSize().padding(horizontal=16.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Choice("Cuenta",account,accountOptions,{account=it;selected=null},Modifier.weight(1f))
+            Choice("Periodo",period,listOf("Mes","31 días","Semana","Quincena","Personalizado").map{it to it},{period=it;selected=null},Modifier.weight(1f))
+        }
+        if(account=="all")Row{listOf("HNL","USD").forEach{c->FilterChip(selected=currency==c,onClick={currency=c;selected=null},label={Text(c)},modifier=Modifier.padding(horizontal=4.dp))}}
+        if(period=="Personalizado")Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedTextField(customFrom,{customFrom=it},label={Text("Desde AAAA-MM-DD")},singleLine=true,modifier=Modifier.weight(1f))
+            OutlinedTextField(customTo,{customTo=it},label={Text("Hasta")},singleLine=true,modifier=Modifier.weight(1f))
+        }
+        if(range==null)Text("Revisa las fechas.",color=MaterialTheme.colorScheme.error)
+        if(total>0) ExpenseRing(slices,sel,filterCurrency){i->selected=if(i<0)null else slices[i].id}
+        else Box(Modifier.fillMaxWidth().height(220.dp),contentAlignment=Alignment.Center){Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Outlined.PieChart,null,Modifier.size(64.dp),tint=MaterialTheme.colorScheme.primary);Text(Ledger.format(0,filterCurrency),style=MaterialTheme.typography.headlineMedium);Text("Sin gastos registrados")}}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Ingresos: "+Ledger.format(income,filterCurrency),style=MaterialTheme.typography.bodySmall);Text("Gastos: "+Ledger.format(total,filterCurrency),style=MaterialTheme.typography.bodySmall)}
+        if(range!=null){
+            val days=java.time.temporal.ChronoUnit.DAYS.between(range.first,range.second)+1
+            val earlier=d.movements.filter{m->Ledger.spending(m)&&m.currency==filterCurrency&&(account=="all"||account==m.accountId)&&Ledger.date(m.epochMillis) in range.first.minusDays(days)..range.first.minusDays(1)}.sumOf{-it.amountMinor}
+            Text("Periodo anterior equivalente: "+Ledger.format(earlier,filterCurrency),style=MaterialTheme.typography.labelSmall)
+        }
+        Text("Movimientos",modifier=Modifier.align(Alignment.Start).padding(vertical=8.dp),style=MaterialTheme.typography.titleMedium)
+        val entries=expenses.filter{m->sel<0||d.parts(m).ifEmpty{mapOf("uncategorized" to -m.amountMinor)}.containsKey(slices[sel].id)}
+        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            items(entries,key={it.id}){m->
+                val parts=d.parts(m).ifEmpty{mapOf("uncategorized" to -m.amountMinor)}
+                val shown=if(sel<0)-m.amountMinor else parts[slices[sel].id]?:0
+                val cat=if(sel>=0)slices[sel] else slices.firstOrNull{parts.containsKey(it.id)}
+                Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    Surface(color=(cat?.color?:MaterialTheme.colorScheme.primary).copy(alpha=.18f),shape=RoundedCornerShape(12.dp)){Icon(cat?.icon?:Icons.Outlined.MoreHoriz,null,Modifier.padding(12.dp),tint=cat?.color?:MaterialTheme.colorScheme.primary)}
+                    Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(m.description);Text(Ledger.date(m.epochMillis).toString(),style=MaterialTheme.typography.labelSmall)}
+                    Text("−"+Ledger.format(shown,filterCurrency))
+                }
+            }
+        }
+    }
+}
+@Composable private fun ExpenseRing(slices:List<Slice>,selected:Int,currency:String,onSelected:(Int)->Unit){
+    val amounts=slices.map{it.amount};val total=amounts.sum()
+    val target=if(selected<0)total else amounts[selected]
+    var previous by remember{mutableLongStateOf(target)}
+    val progress=remember{Animatable(1f)}
+    LaunchedEffect(target){val start=previous;progress.snapTo(0f);progress.animateTo(1f,spring(dampingRatio=.82f,stiffness=Spring.StiffnessLow));previous=target}
+    val displayed=if(progress.value>=1f)target else (previous+(target-previous)*progress.value.toDouble()).toLong()
+    val scales=slices.indices.map{i->animateFloatAsState(if(selected==i)1.17f else 1f,spring(dampingRatio=.53f,stiffness=Spring.StiffnessMedium),label="segment"+i).value}
+    val alphas=slices.indices.map{i->animateFloatAsState(if(selected<0||selected==i)1f else .32f,label="alpha"+i).value}
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max=290.dp).aspectRatio(1f),contentAlignment=Alignment.Center){
+        val dim=minOf(maxWidth,maxHeight);val radius=dim*.36f
+        Canvas(Modifier.fillMaxSize().pointerInput(amounts,selected){
+            detectTapGestures{p->
+                val x=p.x-size.width/2f;val y=p.y-size.height/2f;val r=min(size.width,size.height)*.36f;val w=min(size.width,size.height)*.15f
+                if(hypot(x,y)<r-w/2)onSelected(-1)
+                else ChartMath.hit(x,y,r,w*1.17f,amounts)?.let{onSelected(if(selected==it)-1 else it)}
+            }
+        }){
+            val r=size.minDimension*.36f;val w=size.minDimension*.15f;var start=-90f
+            slices.forEachIndexed{i,c->
+                val sweep=(c.amount.toDouble()/total*360).toFloat();val gap=minOf(3f,sweep*.25f)
+                drawArc(brush=Brush.linearGradient(listOf(c.color,c.color.copy(alpha=.8f))),startAngle=start+gap/2,sweepAngle=sweep-gap,useCenter=false,topLeft=Offset(center.x-r,center.y-r),size=Size(r*2,r*2),alpha=alphas[i],style=Stroke(w*scales[i]))
+                start+=sweep
+            }
+        }
+        var angle=-90f
+        slices.forEachIndexed{i,c->
+            val sweep=(c.amount.toDouble()/total*360).toFloat();val mid=(angle+sweep/2)*PI/180
+            if(sweep>=12f)Icon(c.icon,c.name,Modifier.offset(x=radius*cos(mid).toFloat(),y=radius*sin(mid).toFloat()).size(24.dp).clickable{onSelected(if(selected==i)-1 else i)},tint=Color(0xFF191B1F).copy(alpha=alphas[i]))
+            angle+=sweep
+        }
+        Column(Modifier.width(dim*.54f).clickable{onSelected(-1)},horizontalAlignment=Alignment.CenterHorizontally){
+            Text(if(selected<0)"Gastos totales" else slices[selected].name,style=MaterialTheme.typography.bodyMedium,maxLines=2)
+            Text(Ledger.format(displayed,currency),style=MaterialTheme.typography.titleLarge,maxLines=1)
+            Text(if(selected<0)slices.size.toString()+" categorías" else String.format(Locale.US,"%.1f%% del total",target.toDouble()/total*100),style=MaterialTheme.typography.labelMedium)
         }
     }
 }
